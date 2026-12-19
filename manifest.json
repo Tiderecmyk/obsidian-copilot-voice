@@ -1,0 +1,10 @@
+{
+  "id": "copilot-voice",
+  "name": "Copilot Voice",
+  "version": "1.6.0",
+  "minAppVersion": "1.7.0",
+  "description": "Read Copilot chat replies aloud with ElevenLabs or Edge neural voices, and talk back: dictate with local Whisper or Scribe, auto-send, and enjoy hands-free call mode with streaming speech and barge-in.",
+  "author": "tide",
+  "authorUrl": "https://github.com/Tiderecmyk",
+  "isDesktopOnly": true
+}

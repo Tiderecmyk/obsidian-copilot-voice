@@ -1,0 +1,120 @@
+/* Copilot Voice（copilot-voice）—— 回复朗读按钮样式 */
+
+button.cv-speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: var(--radius-s, 6px);
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+button.cv-speak-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+button.cv-speak-btn svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+
+button.cv-speak-btn.is-playing {
+  color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+
+button.cv-speak-btn.is-loading {
+  color: var(--interactive-accent);
+  animation: cv-speak-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes cv-speak-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+/* 语音对话 🎤 按钮（注入在 Copilot 输入框发送键旁） */
+button.cv-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: var(--radius-s, 6px);
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+button.cv-mic-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+button.cv-mic-btn svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+
+button.cv-mic-btn.is-recording {
+  color: #e5534b;
+  background: rgba(229, 83, 75, 0.14);
+  animation: cv-mic-pulse 1.1s ease-in-out infinite;
+}
+
+button.cv-mic-btn.is-transcribing {
+  color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+  animation: cv-mic-pulse 0.9s ease-in-out infinite;
+}
+
+/* 通话模式：等你说话（绿色呼吸） */
+button.cv-mic-btn.is-listening {
+  color: #3fb950;
+  background: rgba(63, 185, 80, 0.14);
+  animation: cv-mic-pulse 1.3s ease-in-out infinite;
+}
+
+/* 通话模式：我正在说话（主题色呼吸） */
+button.cv-mic-btn.is-speaking {
+  color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+  animation: cv-mic-pulse 1.0s ease-in-out infinite;
+}
+
+@keyframes cv-mic-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* 通话模式（body.cv-call-active）：屏幕上隐藏思考 / 工具调用过程，只留回复正文 */
+body.cv-call-active [data-agent-activity-card-header],
+body.cv-call-active div:has(> [data-agent-activity-card-header]),
+body.cv-call-active [data-testid="agent-action-rail"] {
+  display: none !important;
+}
+
+.cv-settings-note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  margin: 0.25rem 0 1rem;
+}

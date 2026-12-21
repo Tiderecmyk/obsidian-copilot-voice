@@ -38,7 +38,7 @@ function diagLog(...args) {
 }
 
 // ============================================================================
-// Copilot Voice（copilot-voice）v1.6.0
+// Copilot Voice（copilot-voice）v1.7.0
 // 给 Obsidian Copilot 对话加“语音朗读回复”“语音对话（说话给我听）”和“语音通话（通话模式）”：
 //   - 每条 Copilot 回复底部注入一个 🔊 按钮；点击朗读 / 再点停止
 //   - 设置里可选微软 Edge 在线神经音色、语速、音调，并可试听
@@ -1776,6 +1776,449 @@ class VoiceCallSession {
   }
 }
 
+/**
+ * Copilot 对话区中央的大圆形声音可视化。
+ * 仅在 loading / playing 时存在；Canvas 30fps 绘制 72 根声波线，空闲时不运行任何帧循环。
+ */
+class VoiceOrbVisualizer {
+  constructor(plugin) {
+    this.plugin = plugin;
+    this.active = false;
+    this.state = 'idle';
+    this.messageId = null;
+    this.host = null;
+    this.stage = null;
+    this.orb = null;
+    this.canvas = null;
+    this.label = null;
+    this.modelName = null;
+    this.voiceName = null;
+    this.closeButton = null;
+    this.ctx = null;
+    this.size = 0;
+    this.raf = 0;
+    this.lastFrame = 0;
+    this.showTimer = 0;
+    this.hideTimer = 0;
+    this.resizeObserver = null;
+    this.positionHost = false;
+    this.rayColor = '190, 204, 225';
+    this.rayCount = 72;
+    this.phases = Array.from({ length: this.rayCount }, (_, i) => ((i * 47) % this.rayCount) / this.rayCount * Math.PI * 2);
+    this.particles = Array.from({ length: 7 }, (_, i) => ({
+      angle: i * 2.399 + 0.4,
+      radius: 0.36 + (i % 3) * 0.035,
+      phase: i * 1.71,
+      speed: 0.000018 + (i % 2) * 0.000009,
+    }));
+    this._requestFrame = window.requestAnimationFrame
+      ? (cb) => window.requestAnimationFrame(cb)
+      : (cb) => window.setTimeout(() => cb(Date.now()), 33);
+    this._cancelFrame = window.cancelAnimationFrame
+      ? (id) => window.cancelAnimationFrame(id)
+      : (id) => window.clearTimeout(id);
+    this._resizeHandler = () => this._resize();
+    this._motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    this._motionHandler = () => {
+      if (this.active) this._startAnimation();
+    };
+    if (this._motionQuery) {
+      if (this._motionQuery.addEventListener) this._motionQuery.addEventListener('change', this._motionHandler);
+      else if (this._motionQuery.addListener) this._motionQuery.addListener(this._motionHandler);
+    }
+    // motion-switch 通过注入 / 移除这个 style 控制全局动效。
+    this._motionObserver = new MutationObserver(this._motionHandler);
+    this._motionObserver.observe(document.head, { childList: true });
+  }
+
+  _findHost(messageId) {
+    let leaf = null;
+    if (messageId && messageId !== '__preview__') {
+      const message = Array.from(document.querySelectorAll('[data-message-id]')).find(
+        (el) => el.getAttribute('data-message-id') === messageId
+      );
+      if (message) leaf = message.closest('.workspace-leaf-content');
+    }
+    if (!leaf) {
+      const leaves = Array.from(
+        document.querySelectorAll(
+          '.workspace-leaf-content[data-type="copilot-agent-chat-view"], .workspace-leaf-content[data-type="copilot-chat-view"]'
+        )
+      );
+      leaf = leaves.find((el) => el.clientWidth > 0 && el.clientHeight > 0) || leaves[0] || null;
+    }
+    if (!leaf) return null;
+    return leaf.querySelector('.view-content') || leaf;
+  }
+
+  setState(state, messageId) {
+    if (state === 'idle' || !messageId) {
+      this.hide();
+      return;
+    }
+    this.active = true;
+    this.state = state;
+    this.messageId = messageId;
+    const host = this._findHost(messageId);
+    if (!host) return;
+    if (this.host !== host) {
+      this._removeStage();
+      this.host = host;
+    }
+    if (!this.stage) this._createStage(host);
+    if (!this.stage) return;
+    if (this.hideTimer) {
+      window.clearTimeout(this.hideTimer);
+      this.hideTimer = 0;
+    }
+    this.stage.dataset.state = state;
+    this.stage.setAttribute('aria-label', state === 'playing' ? '语音朗读播放界面' : '正在准备语音朗读');
+    this.label.textContent = state === 'playing' ? 'PLAYING' : 'PREPARING';
+    this.modelName.textContent = this._resolveCurrentModel(host);
+    this.voiceName.textContent = `VOICE · ${this._voiceModelLabel()}`;
+    this.orb.setAttribute('aria-label', state === 'playing' ? '正在朗读，点击停止' : '正在准备朗读，点击取消');
+    this.orb.setAttribute('title', '点击停止朗读');
+    this._resize();
+    if (!this.stage.classList.contains('is-visible')) {
+      if (this.showTimer) window.clearTimeout(this.showTimer);
+      this.showTimer = window.setTimeout(() => {
+        this.showTimer = 0;
+        if (this.active && this.stage) {
+          this.stage.classList.add('is-visible');
+          try {
+            this.stage.focus({ preventScroll: true });
+          } catch (e) {
+            /* ignore */
+          }
+        }
+      }, 20);
+    }
+    this._startAnimation();
+  }
+
+  _createStage(host) {
+    const doc = host.ownerDocument;
+    if (doc.defaultView.getComputedStyle(host).position === 'static') {
+      host.classList.add('cv-orb-host');
+      this.positionHost = true;
+    }
+    const stage = doc.createElement('div');
+    stage.className = 'cv-speaking-stage';
+    stage.dataset.cvOrb = '1';
+    stage.setAttribute('role', 'dialog');
+    stage.setAttribute('aria-modal', 'true');
+    stage.tabIndex = -1;
+
+    const topbar = doc.createElement('div');
+    topbar.className = 'cv-orb-topbar';
+    const session = doc.createElement('div');
+    session.className = 'cv-orb-session';
+    session.textContent = '✦  VOICE SESSION';
+    const closeButton = doc.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'cv-orb-close';
+    closeButton.textContent = '×';
+    closeButton.setAttribute('aria-label', '停止朗读并返回对话');
+    closeButton.setAttribute('title', '停止朗读并返回对话（Esc）');
+    topbar.appendChild(session);
+    topbar.appendChild(closeButton);
+
+    const content = doc.createElement('div');
+    content.className = 'cv-orb-content';
+    const orb = doc.createElement('button');
+    orb.type = 'button';
+    orb.className = 'cv-orb-disc';
+    const canvas = doc.createElement('canvas');
+    canvas.className = 'cv-orb-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    const label = doc.createElement('span');
+    label.className = 'cv-orb-label';
+    label.setAttribute('aria-hidden', 'true');
+    orb.appendChild(canvas);
+    orb.appendChild(label);
+
+    const model = doc.createElement('div');
+    model.className = 'cv-orb-model';
+    const modelKicker = doc.createElement('div');
+    modelKicker.className = 'cv-orb-model-kicker';
+    modelKicker.textContent = 'CURRENT MODEL';
+    const modelName = doc.createElement('div');
+    modelName.className = 'cv-orb-model-name';
+    const voiceName = doc.createElement('div');
+    voiceName.className = 'cv-orb-voice-name';
+    model.appendChild(modelKicker);
+    model.appendChild(modelName);
+    model.appendChild(voiceName);
+    content.appendChild(orb);
+    content.appendChild(model);
+
+    const hint = doc.createElement('div');
+    hint.className = 'cv-orb-hint';
+    hint.textContent = 'CLICK THE CIRCLE TO STOP  ·  ESC TO RETURN';
+    stage.appendChild(topbar);
+    stage.appendChild(content);
+    stage.appendChild(hint);
+    host.appendChild(stage);
+    this.stage = stage;
+    this.orb = orb;
+    this.canvas = canvas;
+    this.label = label;
+    this.modelName = modelName;
+    this.voiceName = voiceName;
+    this.closeButton = closeButton;
+    try {
+      this.ctx = canvas.getContext('2d');
+    } catch (e) {
+      this.ctx = null;
+    }
+    const stop = (e) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      this.plugin.stopSpeakingOnly();
+      if (this.plugin.call && this.plugin.call.active && this.plugin.call.state === 'speaking') this.plugin.call.resumeListening();
+    };
+    orb.addEventListener('click', stop);
+    closeButton.addEventListener('click', stop);
+    stage.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') stop(e);
+    });
+    window.addEventListener('resize', this._resizeHandler);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this._resize());
+      this.resizeObserver.observe(host);
+    }
+  }
+
+  _voiceModelLabel() {
+    const s = this.plugin.settings || {};
+    if (s.provider === 'elevenlabs') return `ElevenLabs · ${s.elevenModel || 'eleven_v4'}`;
+    return `Edge · ${s.voice || 'neural voice'}`;
+  }
+
+  _resolveCurrentModel(host) {
+    const leaf = host.closest('.workspace-leaf-content') || host;
+    let copilot = null;
+    try {
+      copilot = this.plugin.app && this.plugin.app.plugins && this.plugin.app.plugins.getPlugin
+        ? this.plugin.app.plugins.getPlugin('copilot')
+        : null;
+    } catch (e) {
+      copilot = null;
+    }
+    const settings = copilot && copilot.settings ? copilot.settings : {};
+    const configured = Array.isArray(settings.configuredModels) ? settings.configuredModels : [];
+    const options = configured.map((entry) => {
+      const info = entry && entry.info ? entry.info : {};
+      const name = String(info.displayName || info.name || info.id || '').replace(/^opencode\//, '');
+      return { key: entry.configuredModelId || '', id: info.id || '', name, short: name.split('/').pop() };
+    }).filter((entry) => entry.name || entry.id);
+    const active = Array.isArray(settings.activeModels) ? settings.activeModels : [];
+    for (const entry of active) {
+      if (!entry || !entry.name) continue;
+      options.push({ key: '', id: entry.name, name: String(entry.name).replace(/^opencode\//, ''), short: String(entry.name).split('/').pop() });
+    }
+    const fromRaw = (raw) => {
+      const value = String(raw || '').trim();
+      if (!value) return '';
+      const found = options.find((entry) => [entry.key, entry.id, entry.name, entry.short].includes(value));
+      return found ? found.name : value.replace(/^opencode\//, '');
+    };
+
+    // 明确的 data 属性优先；随后匹配当前 Copilot 面板里的模型选择按钮。
+    const dataEls = leaf.querySelectorAll('[data-model-name], [data-current-model], [data-model-id]');
+    for (const el of dataEls) {
+      const raw = el.getAttribute('data-model-name') || el.getAttribute('data-current-model') || el.getAttribute('data-model-id');
+      const name = fromRaw(raw);
+      if (name) return name;
+    }
+    const candidates = leaf.querySelectorAll('button, [role="button"], [data-testid], [class*="model" i]');
+    for (const el of candidates) {
+      if (el.closest('.cv-speaking-stage') || el.closest('[hidden], [aria-hidden="true"]')) continue;
+      const text = String(el.textContent || '').replace(/\s+/g, ' ').replace(/[▾▼⌄]+\s*$/u, '').trim();
+      if (!text || text.length > 90) continue;
+      const found = options.find((entry) => [entry.id, entry.name, entry.short].includes(text));
+      if (found) return found.name;
+    }
+
+    // 兼容旧版 Copilot 的 ChainManager；agent 模式读不到时不会因此报错。
+    const managers = [];
+    if (copilot && copilot.chainManager) managers.push(copilot.chainManager);
+    try {
+      if (copilot && typeof copilot.getCurrentChainManager === 'function') managers.push(copilot.getCurrentChainManager());
+    } catch (e) {
+      /* ignore */
+    }
+    for (const manager of managers) {
+      try {
+        const model = manager && manager.chatModelManager && typeof manager.chatModelManager.getChatModel === 'function'
+          ? manager.chatModelManager.getChatModel()
+          : null;
+        const name = fromRaw(model && (model.modelName || model.model || model.id));
+        if (name) return name;
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    if (settings.defaultModelKey) {
+      const found = options.find((entry) => entry.key === settings.defaultModelKey);
+      if (found) return found.name;
+    }
+    return 'Copilot';
+  }
+
+  _resize() {
+    if (!this.host || !this.orb || !this.canvas) return;
+    const width = this.host.clientWidth || 420;
+    const height = this.host.clientHeight || 760;
+    // 大圆环：对话面板宽度的 84%，最大 460px；矮面板再按高度收缩。
+    const diameter = Math.max(180, Math.round(Math.min(460, width * 0.84, height * 0.58)));
+    this.size = diameter;
+    this.orb.style.width = `${diameter}px`;
+    this.orb.style.height = `${diameter}px`;
+    this.label.style.fontSize = `${Math.max(11, Math.min(16, diameter * 0.038))}px`;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(diameter * dpr);
+    this.canvas.height = Math.round(diameter * dpr);
+    if (this.ctx) {
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const ray = window.getComputedStyle(this.orb).getPropertyValue('--cv-orb-ray').trim();
+      if (ray) this.rayColor = ray;
+    }
+    this._draw(Date.now());
+  }
+
+  _reducedMotion() {
+    return !!document.getElementById('motion-switch-off-style') || !!(this._motionQuery && this._motionQuery.matches);
+  }
+
+  _startAnimation() {
+    if (this.raf) {
+      this._cancelFrame(this.raf);
+      this.raf = 0;
+    }
+    if (!this.active || !this.ctx) return;
+    if (this._reducedMotion()) {
+      this._draw(1400);
+      return;
+    }
+    this.lastFrame = 0;
+    const frame = (time) => {
+      if (!this.active) return;
+      if (time - this.lastFrame >= 33) {
+        this.lastFrame = time;
+        this._draw(time);
+      }
+      this.raf = this._requestFrame(frame);
+    };
+    this.raf = this._requestFrame(frame);
+  }
+
+  _draw(time) {
+    const ctx = this.ctx;
+    const size = this.size;
+    if (!ctx || !size) return;
+    ctx.clearRect(0, 0, size, size);
+    const cx = size / 2;
+    const cy = size / 2;
+    const playing = this.state === 'playing';
+
+    // 少量模糊卫星微粒，慢慢漂移；不使用大面积背景滤镜。
+    for (const p of this.particles) {
+      const angle = p.angle + time * p.speed;
+      const radius = size * (p.radius + 0.025 * Math.sin(time * 0.0007 + p.phase));
+      const x = cx + Math.cos(angle) * radius;
+      const y = cy + Math.sin(angle) * radius;
+      const alpha = 0.08 + 0.09 * (0.5 + 0.5 * Math.sin(time * 0.0013 + p.phase));
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(${this.rayColor}, ${alpha})`;
+      ctx.shadowColor = `rgba(${this.rayColor}, ${alpha})`;
+      ctx.shadowBlur = size * 0.025;
+      ctx.arc(x, y, size * 0.007, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+
+    // 细线圆环：一个缓慢移动的高能量扇区 + 每根线独立的平滑相位。
+    ctx.lineCap = 'round';
+    for (let i = 0; i < this.rayCount; i++) {
+      const angle = i / this.rayCount * Math.PI * 2 - Math.PI / 2;
+      const phase = this.phases[i];
+      const carrier = 0.5 + 0.5 * Math.sin(time * 0.0048 + phase);
+      const detail = 0.5 + 0.5 * Math.sin(time * 0.0091 + phase * 1.7);
+      const hotspotAngle = -0.72 + Math.sin(time * 0.00023) * 0.55;
+      const hotspot = Math.pow(Math.max(0, Math.cos(angle - hotspotAngle)), 5);
+      const energy = playing
+        ? Math.min(1, 0.12 + 0.26 * carrier + 0.12 * detail + 0.55 * hotspot * (0.35 + 0.65 * detail))
+        : 0.10 + 0.10 * (0.5 + 0.5 * Math.sin(time * 0.002 + phase));
+      const inner = size * (0.315 + 0.006 * Math.sin(phase * 2));
+      const length = size * (0.048 + 0.11 * energy);
+      const outer = inner + length;
+      ctx.beginPath();
+      ctx.strokeStyle = `rgba(${this.rayColor}, ${0.16 + energy * (playing ? 0.52 : 0.22)})`;
+      ctx.lineWidth = Math.max(0.65, size * 0.0022);
+      ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
+      ctx.lineTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
+      ctx.stroke();
+    }
+  }
+
+  hide() {
+    this.active = false;
+    this.state = 'idle';
+    this.messageId = null;
+    if (this.raf) {
+      this._cancelFrame(this.raf);
+      this.raf = 0;
+    }
+    if (this.showTimer) {
+      window.clearTimeout(this.showTimer);
+      this.showTimer = 0;
+    }
+    if (!this.stage) return;
+    this.stage.classList.remove('is-visible');
+    if (this.hideTimer) window.clearTimeout(this.hideTimer);
+    this.hideTimer = window.setTimeout(() => this._removeStage(), 200);
+  }
+
+  _removeStage() {
+    if (this.raf) {
+      this._cancelFrame(this.raf);
+      this.raf = 0;
+    }
+    if (this.showTimer) window.clearTimeout(this.showTimer);
+    if (this.hideTimer) window.clearTimeout(this.hideTimer);
+    this.showTimer = 0;
+    this.hideTimer = 0;
+    if (this.resizeObserver) this.resizeObserver.disconnect();
+    this.resizeObserver = null;
+    window.removeEventListener('resize', this._resizeHandler);
+    if (this.stage) this.stage.remove();
+    if (this.host && this.positionHost) this.host.classList.remove('cv-orb-host');
+    this.stage = null;
+    this.orb = null;
+    this.canvas = null;
+    this.label = null;
+    this.modelName = null;
+    this.voiceName = null;
+    this.closeButton = null;
+    this.ctx = null;
+    this.host = null;
+    this.positionHost = false;
+  }
+
+  destroy() {
+    this.active = false;
+    if (this._motionObserver) this._motionObserver.disconnect();
+    if (this._motionQuery) {
+      if (this._motionQuery.removeEventListener) this._motionQuery.removeEventListener('change', this._motionHandler);
+      else if (this._motionQuery.removeListener) this._motionQuery.removeListener(this._motionHandler);
+    }
+    this._removeStage();
+  }
+}
+
 class VoiceSpeaker {
   constructor(plugin) {
     this.plugin = plugin;
@@ -2122,6 +2565,7 @@ module.exports = class CopilotVoicePlugin extends Plugin {
     this.myVoices = null; // ElevenLabs 账号里的"我的音色"缓存（null = 还没读）
     this._myVoicesPromise = null;
     this.speaker = new VoiceSpeaker(this);
+    this.orbVisualizer = new VoiceOrbVisualizer(this);
     this.recorder = new VoiceRecorder(this);
     this.call = new VoiceCallSession(this);
     this._voiceTurnPending = 0; // 语音发出的消息时间戳（连续对话用）
@@ -2208,6 +2652,7 @@ module.exports = class CopilotVoicePlugin extends Plugin {
     if (this.call) this.call.hangup();
     if (this.recorder) this.recorder.cancel();
     if (this.speaker) this.speaker.stop();
+    if (this.orbVisualizer) this.orbVisualizer.destroy();
     document.querySelectorAll('button[data-cv-speak]').forEach((el) => el.remove());
     document.querySelectorAll('button[data-cv-mic]').forEach((el) => el.remove());
     try {
@@ -2433,6 +2878,7 @@ module.exports = class CopilotVoicePlugin extends Plugin {
       }
       btn.setAttribute('aria-label', isActive ? '停止朗读' : '朗读这条回复');
     });
+    if (this.orbVisualizer) this.orbVisualizer.setState(state, messageId);
     if (state === 'playing' && messageId && messageId !== '__preview__' && this.call && this.call.active) {
       this.call.onAssistantSpeaking();
     }
@@ -3451,6 +3897,7 @@ module.exports._internals = {
   synthEdge,
   synthEleven,
   VoiceSpeaker,
+  VoiceOrbVisualizer,
   ELEVEN_BASE,
   ELEVEN_MODELS,
   // 语音对话 / 听写

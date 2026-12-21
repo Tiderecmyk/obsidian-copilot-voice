@@ -2,6 +2,15 @@
 
 All notable changes to **Copilot Voice** are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.7.0 — 2026-12-20
+
+### Added
+
+- Dedicated voice playback screen inside the Copilot panel, with an opaque deep-blue background so chat text no longer shows through.
+- Large gold-rimmed circular voice visualizer with 72 animated rays and subtle particles; animation stops when idle.
+- Current Copilot chat model and active speech engine/model are shown below the visualizer.
+- Stop playback and return to chat by clicking the circle, using the close button, or pressing Escape. Reduced-motion preferences and the Motion Switch plugin are respected.
+
 ## 1.6.0 — 2026-12-18
 
 - Call mode: optional "short spoken answer" hint appended to voice messages (tells the model to reply in a few spoken sentences, without tools or visible reasoning). Text, on/off toggle and content are configurable in settings.

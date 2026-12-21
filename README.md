@@ -2,12 +2,13 @@
 
 **Give [Copilot for Obsidian](https://github.com/logancyang/obsidian-copilot) a voice: read replies aloud, talk to it with your microphone, and hold hands-free voice calls.**
 
-Copilot Voice is a desktop companion plugin for the Copilot for Obsidian plugin (plugin id `copilot`). It adds four things to the Copilot chat view:
+Copilot Voice is a desktop companion plugin for the Copilot for Obsidian plugin (plugin id `copilot`). It adds five things to the Copilot chat view:
 
 - **Read replies aloud** — a 🔊 button on every Copilot reply. Click to play, click again to stop.
 - **Auto-read new replies** — when enabled, a newly completed Copilot reply is spoken automatically. Only replies that finish within 30 minutes after you send a message are auto-read; chat history is not read at startup.
 - **Voice input** — a 🎤 button next to the Copilot send button. Click it, speak, and your words are transcribed and placed into the Copilot input box (optionally sent automatically).
 - **Call mode** — click 🎤 to start a hands-free, continuous voice conversation. The microphone stays open, a short silence ends your turn, replies are spoken while they are still being generated, and you can interrupt the voice simply by speaking. Click 🎤 again to hang up (or stay silent for 60 seconds).
+- **Immersive playback view** — a dedicated opaque voice screen with a large gold-rimmed circular visualizer, current chat model and speech model labels. Click the circle or close button, or press Escape, to stop and return.
 
 > [!important]
 > - **Desktop only.** The plugin uses Node.js APIs (local Whisper process, HTTPS/WebSocket synthesis) and Web Audio.
@@ -28,6 +29,7 @@ Copilot Voice is a desktop companion plugin for the Copilot for Obsidian plugin 
 | **Tone prefix** | Optional text prepended to every spoken passage, e.g. `[softly]` or `[whispers]` (supported by `eleven_v3` / `eleven_v4`). |
 | **Long replies** | Replies are split at sentence boundaries; the next chunk is synthesized while the current one is playing, so long answers start quickly and play without gaps. |
 | **Auto-read** | Toggle in settings, or via the command "Toggle auto-read for new replies". |
+| **Dedicated playback screen** | Read-aloud opens an opaque deep-blue screen inside the current Copilot panel, with a large gold-rimmed visualizer and current chat/speech model labels. Click the circle or close button, or press Escape, to stop. Reduced-motion preferences and Motion Switch are respected. |
 
 ### Voice input
 
@@ -162,6 +164,7 @@ Copilot Voice has **no telemetry, no analytics and no ads**. Network requests ar
 - **两种音色**：微软 Edge 神经音色（免费、约 300 个音色可选，语速/音调可调）或 ElevenLabs 音色（填自己的 API Key；支持自选音色、模型、稳定度/相似度、语气前缀如 `[softly]`）。
 - **语音输入**：Copilot 输入框旁的 🎤 按钮，说话后自动断句，用本地 whisper.cpp（免费离线）或 ElevenLabs Scribe 转成文字并发送。
 - **通话模式**：点 🎤 进入连续对话——麦克风常开、静音自动断句、回复边生成边读、说话可打断朗读；通话中可附「简短口语」提示并隐藏思考/工具过程。再点 🎤 挂断。
+- **独立播放页**：朗读时在当前 Copilot 面板打开不透明深色界面，显示金边大圆环、当前聊天模型和语音模型；点击圆环、关闭按钮或按 Esc 停止返回，支持减少动态效果。
 - **设置页目前为中文**；本页英文段落即为各设置项的对照说明。
 
 安装：将 `main.js`、`manifest.json`、`styles.css` 放入 `<vault>/.obsidian/plugins/copilot-voice/`，重载 Obsidian 后在「第三方插件」中启用；通过社区目录安装的步骤相同。

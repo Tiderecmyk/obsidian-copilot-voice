@@ -10,6 +10,10 @@ Copilot Voice is a desktop companion plugin for the Copilot for Obsidian plugin 
 - **Call mode** — click 🎤 to start a hands-free, continuous voice conversation. The microphone stays open, a short silence ends your turn, replies are spoken while they are still being generated, and you can interrupt the voice simply by speaking. Click 🎤 again to hang up (or stay silent for 60 seconds).
 - **Immersive playback view** — a dedicated opaque voice screen with a large gold-rimmed circular visualizer, current chat model and speech model labels. Click the circle or close button, or press Escape, to stop and return.
 
+![Copilot Voice dedicated playback screen with a gold-rimmed circular visualizer and current chat and speech model labels](./docs/images/playback-screen.png)
+
+*Copilot Voice 1.7.0: the dedicated deep-blue playback screen, gold-rimmed visualizer, and current chat/speech model labels. Reduced-motion mode keeps the same layout with a static visualizer and no animation loop.*
+
 > [!important]
 > - **Desktop only.** The plugin uses Node.js APIs (local Whisper process, HTTPS/WebSocket synthesis) and Web Audio.
 > - **Requires the Copilot for Obsidian plugin.** Developed and tested with Copilot **4.2.0** on Obsidian **1.10.6** (Windows). The plugin attaches its buttons to Copilot's chat view; UI changes in future Copilot releases may require updates.

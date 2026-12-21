@@ -10,6 +10,10 @@ Give Copilot for Obsidian a voice: read replies aloud, talk with your microphone
 - **Easy exit** — click the circle, use the top-right close button, or press Escape to stop playback and return to the conversation.
 - **Reduced motion** — respects the operating system's reduced-motion preference and the Motion Switch plugin; a static visualizer is shown without an animation loop when motion is disabled.
 
+![Copilot Voice 1.7.0 dedicated deep-blue playback screen with a gold-rimmed circular visualizer and current chat and speech model labels](https://raw.githubusercontent.com/Tiderecmyk/obsidian-copilot-voice/main/docs/images/playback-screen.png)
+
+*The dedicated playback screen in Copilot Voice 1.7.0. The gold-rimmed circle shows the playing state; the labels below identify the current Copilot chat model and speech engine/model. With reduced motion enabled, the same screen uses a static visualizer and runs no animation loop.*
+
 ## Existing features
 
 - **Read replies aloud** — per-reply speaker button and optional auto-read; choose free Microsoft Edge neural voices or your own ElevenLabs voices.
